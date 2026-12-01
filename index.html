@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="SUMMA — a fictional, silent waiting game.">
+  <title>SUMMA</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: #000; color: #fff; }
+    body { min-height: 100dvh; }
+    button { font: inherit; }
+    button:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+    .screen { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #000; }
+    .panel { width: min(100%, 30rem); text-align: center; }
+    h1 { margin: 0 0 12px; font-size: clamp(2.4rem, 10vw, 4.8rem); font-weight: 300; letter-spacing: .34em; text-indent: .34em; }
+    .tagline { color: #aaa; font-size: 1rem; line-height: 1.55; margin: 0 auto 44px; max-width: 26rem; }
+    .label { display: block; color: #bbb; font-size: .88rem; letter-spacing: .16em; margin: 26px 0 10px; }
+    .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .choice, .primary, .quiet { border: 1px solid #555; background: #000; color: #ddd; min-height: 52px; cursor: pointer; padding: 12px; }
+    .choice[aria-pressed="true"] { border-color: #fff; background: #fff; color: #000; }
+    .primary { width: 100%; border-color: #fff; background: #fff; color: #000; font-weight: 700; letter-spacing: .18em; margin-top: 34px; }
+    .quiet { color: #bbb; margin-top: 14px; width: 100%; }
+    .note { color: #858585; font-size: .82rem; line-height: 1.55; margin: 22px auto 0; max-width: 28rem; }
+    .credit { color: #5f5f5f; font-size: .72rem; letter-spacing: .14em; margin: 30px 0 0; text-transform: uppercase; }
+    .play { position: relative; min-height: 100dvh; display: grid; place-items: center; padding: 72px 28px; background: #000; }
+    .message { max-width: 44rem; color: #fff; font-size: clamp(1.35rem, 5vw, 2.35rem); font-weight: 400; letter-spacing: .01em; line-height: 1.45; text-align: center; opacity: 0; transform: translateY(5px); transition: opacity 550ms ease, transform 550ms ease; }
+    .message.show { opacity: 1; transform: translateY(0); }
+    .status { position: fixed; left: 24px; bottom: 22px; color: #737373; font-size: .8rem; letter-spacing: .08em; }
+    .exit { position: fixed; right: 18px; top: 18px; min-width: 48px; min-height: 48px; border: 1px solid transparent; background: #000; color: #aaa; cursor: pointer; font-size: 1.3rem; }
+    .exit:hover { border-color: #555; color: #fff; }
+    .ending { width: min(100%, 42rem); text-align: center; }
+    .ending p { font-size: clamp(1.35rem, 5vw, 2.35rem); line-height: 1.45; margin: 0 0 30px; }
+    .hidden { display: none !important; }
+    @media (max-width: 380px) { .screen { padding: 18px; } h1 { letter-spacing: .22em; text-indent: .22em; } }
+    @media (prefers-reduced-motion: reduce) { .message { transition: none; } }
+  </style>
+</head>
+<body>
+  <main id="setup" class="screen">
+    <section class="panel" aria-labelledby="title">
+      <h1 id="title">SUMMA</h1>
+      <p id="tagline" class="tagline">The game is not wasting your time. You are.</p>
+      <span id="language-label" class="label">CHOOSE YOUR LANGUAGE</span>
+      <div class="choices" role="group" aria-labelledby="language-label">
+        <button class="choice" data-language="en" aria-pressed="true">ENGLISH</button>
+        <button class="choice" data-language="ta" aria-pressed="false">தமிழ்</button>
+      </div>
+      <span id="gender-label" class="label">CHOOSE YOUR CHARACTER</span>
+      <div class="choices" role="group" aria-labelledby="gender-label">
+        <button class="choice" data-gender="he" aria-pressed="true">HE</button>
+        <button class="choice" data-gender="she" aria-pressed="false">SHE</button>
+      </div>
+      <button id="start" class="primary">START WAITING</button>
+      <button id="continue" class="quiet hidden">CONTINUE LAST WAIT</button>
+      <p id="note" class="note">Silent fictional relationship satire. Each message stays for five seconds. Exit anytime with Escape or the × button.</p>
+      <p class="credit">Created by SUBATHRAN J</p>
+    </section>
+  </main>
+  <main id="game" class="play hidden" aria-live="polite" aria-atomic="true">
+    <button id="exit" class="exit" aria-label="Exit game" title="Exit game (Esc)">×</button>
+    <p id="message" class="message"></p>
+    <p id="status" class="status" aria-live="off"></p>
+    <section id="ending" class="ending hidden" aria-live="assertive">
+      <p id="ending-text"></p>
+      <button id="back-to-menu" class="primary">BACK TO MENU</button>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const KEY = 'summa-progress-v1';
+      const $ = (id) => document.getElementById(id);
+      const state = { lang: 'en', gender: 'he', active: false, startAt: 0, shown: -1, timers: [] };
+      const copy = {
+        en: {
+          tagline: 'The game is not wasting your time. You are.', language: 'CHOOSE YOUR LANGUAGE', gender: 'CHOOSE YOUR CHARACTER',
+          start: 'START WAITING', resume: 'CONTINUE LAST WAIT', note: 'Silent fictional relationship satire. Each message stays for five seconds. Exit anytime with Escape or the × button.',
+          elapsed: (m) => `${m} MINUTES OF NOTHING`, messages: [
+            [0, 'Oh. You started.'], [1, 'You could have closed this already.'], [3, 'Still here? That feels personal.'],
+            [5, 'A black screen has your full attention. Impressive.'], [10, 'Nothing happened. Exactly as promised.'],
+            [15, 'You waited for a plot twist. This is the plot.'], [20, 'Even your charger gets more commitment.'],
+            [30, 'Thirty minutes. The screen remains emotionally unavailable.'], [45, 'This is a very committed way to do absolutely nothing.'],
+            [60, '__ONE_HOUR__'], [75, 'You came back? The black screen did not miss you.'], [90, 'At this point, the silence knows you well.']
+          ], oneHour: { he: 'She moved on. You achieved a full hour of waiting.', she: 'He moved on. You achieved a full hour of waiting.' }
+        },
+        ta: {
+          tagline: 'உன் நேரத்தை game வீணாக்கல. நீ தான் வீணாக்குற.', language: 'மொழியைத் தேர்ந்தெடு', gender: 'கதாபாத்திரத்தைத் தேர்ந்தெடு',
+          start: 'காத்திருக்கத் தொடங்கு', resume: 'கடைசி காத்திருப்பைத் தொடரு', note: 'முழுக்க கற்பனையான, அமைதியான relationship satire. ஒவ்வொரு message-மும் ஐந்து விநாடிகள் இருக்கும். Escape அல்லது × மூலம் எப்போது வேண்டுமானாலும் வெளியேறு.',
+          elapsed: (m) => `${m} நிமிடம் — எதுவுமே நடக்கலை`, messages: [
+            [0, 'ஓ. ஆரம்பிச்சுட்டியா.'], [1, 'இப்பவே close பண்ணியிருக்கலாம்.'], [3, 'இன்னும் இங்கதானா? கொஞ்சம் personal-ஆ இருக்கு.'],
+            [5, 'கருப்பு screen-க்கு உன் முழு கவனம். செம்ம.'], [10, 'ஒன்னும் நடக்கல. சொன்ன மாதிரியே.'], [15, 'Plot twist காத்திருந்தியா? இதுதான் plot.'], [20, 'உன் charger-க்கும் இதைவிட commitment கிடைக்கும்.'], [30, 'முப்பது நிமிடம். Screen இன்னும் emotionally unavailable.'], [45, 'எதுவுமே பண்ணாம இருக்கிறதுக்கு நல்ல dedication.'],
+            [60, '__ONE_HOUR__'], [75, 'திரும்ப வந்துட்டியா? கருப்பு screen உன்னை miss பண்ணல.'], [90, 'இந்த silence-க்கு இப்போ உன்னை நல்லா தெரியும்.']
+          ], oneHour: { he: 'அவ போயிட்டா. நீ ஒரு மணி நேரம் காத்திருந்ததுதான் சாதனை.', she: 'அவன் போயிட்டான். நீ ஒரு மணி நேரம் காத்திருந்ததுதான் சாதனை.' }
+        }
+      };
+      function clearTimers() { state.timers.forEach(clearTimeout); state.timers = []; }
+      function save() { localStorage.setItem(KEY, JSON.stringify({ lang: state.lang, gender: state.gender, startAt: state.startAt })); }
+      function saved() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
+      function localize() {
+        const t = copy[state.lang];
+        document.documentElement.lang = state.lang === 'ta' ? 'ta' : 'en';
+        $('tagline').textContent = t.tagline; $('language-label').textContent = t.language; $('gender-label').textContent = t.gender;
+        $('start').textContent = t.start; $('continue').textContent = t.resume; $('note').textContent = t.note;
+        document.querySelectorAll('[data-language]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.language === state.lang)));
+        document.querySelectorAll('[data-gender]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.gender === state.gender)));
+      }
+      function showMessage(text) {
+        const message = $('message'); message.classList.remove('show');
+        const t = state.timers.push(setTimeout(() => { message.textContent = text; message.classList.add('show'); }, 60));
+        state.timers.push(setTimeout(() => message.classList.remove('show'), 5060));
+      }
+      function messageText(item) { const t = copy[state.lang]; return item[1] === '__ONE_HOUR__' ? t.oneHour[state.gender] : item[1]; }
+      function sync() {
+        if (!state.active) return;
+        const elapsedMinutes = Math.floor((Date.now() - state.startAt) / 60000);
+        $('status').textContent = copy[state.lang].elapsed(elapsedMinutes);
+        const messages = copy[state.lang].messages;
+        let next = messages.findIndex((m, i) => i > state.shown && m[0] > elapsedMinutes);
+        for (let i = state.shown + 1; i < messages.length && messages[i][0] <= elapsedMinutes; i++) { showMessage(messageText(messages[i])); state.shown = i; }
+        const nextMinute = next === -1 ? elapsedMinutes + 15 : messages[next][0];
+        const delay = Math.max(1000, (nextMinute * 60000) - (Date.now() - state.startAt));
+        state.timers.push(setTimeout(sync, delay));
+      }
+      function enter(startAt = Date.now()) {
+        clearTimers(); state.active = true; state.startAt = startAt; state.shown = -1; save();
+        $('ending').classList.add('hidden'); $('message').classList.remove('hidden'); $('status').classList.remove('hidden'); $('exit').classList.remove('hidden');
+        $('setup').classList.add('hidden'); $('game').classList.remove('hidden'); $('exit').focus(); sync();
+      }
+      function exit() {
+        clearTimers(); state.active = false; localStorage.removeItem(KEY);
+        const t = copy[state.lang];
+        $('message').classList.add('hidden'); $('status').classList.add('hidden'); $('exit').classList.add('hidden');
+        $('ending-text').textContent = state.lang === 'ta'
+          ? (state.gender === 'he' ? 'இப்படித்தான் அவள் உன்னை விட்டு போவாள்.' : 'இப்படித்தான் அவன் உன்னை விட்டு போவான்.')
+          : (state.gender === 'he' ? 'This is how she will leave you.' : 'This is how he will leave you.');
+        $('back-to-menu').textContent = state.lang === 'ta' ? 'MENU-க்கு திரும்பு' : 'BACK TO MENU';
+        $('ending').classList.remove('hidden'); $('back-to-menu').focus();
+      }
+      function backToMenu() {
+        $('message').textContent = ''; $('message').classList.remove('show', 'hidden'); $('status').classList.remove('hidden'); $('exit').classList.remove('hidden');
+        $('ending').classList.add('hidden'); $('game').classList.add('hidden'); $('setup').classList.remove('hidden');
+        $('continue').classList.add('hidden'); $('start').focus();
+      }
+      document.querySelectorAll('[data-language]').forEach(b => b.addEventListener('click', () => { state.lang = b.dataset.language; localize(); }));
+      document.querySelectorAll('[data-gender]').forEach(b => b.addEventListener('click', () => { state.gender = b.dataset.gender; localize(); }));
+      $('start').addEventListener('click', () => enter());
+      $('continue').addEventListener('click', () => { const p = saved(); if (p) { state.lang = p.lang; state.gender = p.gender; enter(p.startAt); } });
+      $('exit').addEventListener('click', exit);
+      $('back-to-menu').addEventListener('click', backToMenu);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.active) exit(); });
+      const p = saved();
+      const canResume = p && p.startAt && Date.now() - p.startAt < 1000 * 60 * 60 * 24 * 30;
+      if (canResume) { state.lang = p.lang || 'en'; state.gender = p.gender || 'he'; }
+      localize();
+      // Reloading is not quitting: return directly to the current waiting session.
+      if (canResume) enter(p.startAt);
+    })();
+  </script>
+</body>
+</html>
+
